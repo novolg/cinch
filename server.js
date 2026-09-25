@@ -297,11 +297,22 @@ app.post('/api/optimize-batch', upload.array('files', 100000), async (req, res) 
         });
       } catch (err) {
         console.error(`Error processing file ${item.originalName}:`, err);
-        results.push({
+        const failedItem = {
           id: i,
           fileName: item.originalName,
           error: err.message,
           success: false
+        };
+        results.push(failedItem);
+
+        broadcast({
+          type: 'ITEM_PROGRESS',
+          batchId,
+          index: i + 1,
+          total: allWorkItems.length,
+          item: failedItem,
+          totalOriginal,
+          totalNew
         });
       } finally {
         if (item.isUploaded) {

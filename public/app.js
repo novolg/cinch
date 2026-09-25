@@ -42,6 +42,7 @@ document.addEventListener('DOMContentLoaded', () => {
   // Progress Footer & Sidebar Stats
   const progressBanner = document.getElementById('progressBanner');
   const progressText = document.getElementById('progressText');
+  const progressDetail = document.getElementById('progressDetail');
   const progressPercent = document.getElementById('progressPercent');
   const progressBarFill = document.getElementById('progressBarFill');
   const btnStopBatch = document.getElementById('btnStopBatch');
@@ -81,6 +82,9 @@ document.addEventListener('DOMContentLoaded', () => {
   let isBatchRunning = false;
   let isBatchCancelled = false;
 
+  // Live batch progress
+  const batch = { total: 0, done: 0, failed: 0, saved: 0, startedAt: 0 };
+
   // Zoom & Pan State
   let zoomScale = 1.0;
   let panX = 0;
@@ -97,22 +101,32 @@ document.addEventListener('DOMContentLoaded', () => {
   socket.onmessage = (event) => {
     try {
       const data = JSON.parse(event.data);
-      if (data.type === 'ITEM_PROGRESS') {
+      if (data.type === 'BATCH_START') {
+        Object.assign(batch, { total: data.totalCount, done: 0, failed: 0, saved: 0, startedAt: Date.now() });
+        markRowWorking(0);
+        renderProgress();
+      } else if (data.type === 'ITEM_PROGRESS') {
         if (isBatchCancelled) return;
-        const pct = Math.round((data.index / data.total) * 100);
-        progressText.textContent = `Optimizing ${data.index} of ${data.total} — ${data.item.fileName}`;
-        progressPercent.textContent = `${pct}%`;
-        progressBarFill.style.width = `${pct}%`;
+        batch.total = data.total;
+        if (data.item.error) batch.failed++;
+        else batch.done++;
+        batch.saved = Math.max(0, data.totalOriginal - data.totalNew);
 
         updateTableRow(data.index - 1, data.item);
+        if (data.index < data.total) markRowWorking(data.index);
+        renderProgress();
       } else if (data.type === 'BATCH_COMPLETE') {
         const s = data.summary;
         isBatchRunning = false;
+        clearWorkingRows();
+        progressDetail.textContent = batch.failed ? `${batch.failed} failed` : '';
 
         if (s.cancelled || isBatchCancelled) {
           progressText.textContent = `Stopped after ${s.processedFiles} of ${s.totalFiles} files.`;
           progressBarFill.style.background = 'var(--danger)';
         } else {
+          progressPercent.textContent = '100%';
+          progressBarFill.style.width = '100%';
           progressText.textContent = `Finished ${s.processedFiles} of ${s.totalFiles} files.`;
           progressBarFill.style.background = 'var(--good)';
           toast(`Saved ${formatBytes(s.totalSavedBytes)} — ${s.totalSavedPercent}% smaller.`, 'success');
@@ -147,6 +161,51 @@ document.addEventListener('DOMContentLoaded', () => {
     const sizes = ['B', 'KB', 'MB', 'GB'];
     const i = Math.floor(Math.log(bytes) / Math.log(k));
     return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + ' ' + sizes[i];
+  }
+
+  function formatDuration(ms) {
+    const sec = Math.max(1, Math.round(ms / 1000));
+    if (sec < 60) return `${sec} s`;
+    const min = Math.round(sec / 60);
+    if (min < 60) return `${min} min`;
+    return `${Math.floor(min / 60)} h ${min % 60} min`;
+  }
+
+  // Draws the progress bar from the live batch counters.
+  function renderProgress() {
+    const finished = batch.done + batch.failed;
+    const left = Math.max(0, batch.total - finished);
+    const pct = batch.total ? Math.round((finished / batch.total) * 100) : 0;
+
+    progressPercent.textContent = `${pct}%`;
+    progressBarFill.style.width = `${pct}%`;
+    progressText.textContent = isBatchPaused
+      ? `Paused · ${finished} of ${batch.total} done · ${left} left`
+      : `${finished} of ${batch.total} done · ${left} left`;
+
+    const detail = [];
+    if (batch.saved) detail.push(`Saved ${formatBytes(batch.saved)} so far`);
+    if (finished && left && !isBatchPaused) {
+      const perItem = (Date.now() - batch.startedAt) / finished;
+      detail.push(`about ${formatDuration(perItem * left)} to go`);
+    }
+    if (batch.failed) detail.push(`${batch.failed} failed`);
+    progressDetail.textContent = detail.join(' · ');
+  }
+
+  function markRowWorking(idx) {
+    const status = document.querySelector(`#row-${idx} .status`);
+    if (!status) return;
+    status.className = 'status working';
+    status.textContent = 'Optimizing…';
+  }
+
+  // Rows left mid-flight by a stop go back to their queued look.
+  function clearWorkingRows() {
+    fileTableBody.querySelectorAll('.status.working').forEach(status => {
+      status.className = 'status';
+      status.textContent = 'Queued';
+    });
   }
 
   function escapeHtml(str) {
@@ -425,7 +484,10 @@ document.addEventListener('DOMContentLoaded', () => {
     }
     progressBanner.classList.remove('hidden');
     progressBarFill.style.background = 'var(--accent)';
-    progressText.textContent = 'Starting…';
+    progressText.textContent = queueFiles.length ? 'Uploading files…' : 'Starting…';
+    progressDetail.textContent = '';
+    Object.assign(batch, { total: 0, done: 0, failed: 0, saved: 0, startedAt: Date.now() });
+    progressPercent.textContent = '0%';
     progressBarFill.style.width = '0%';
 
     const formData = new FormData();
@@ -471,13 +533,12 @@ document.addEventListener('DOMContentLoaded', () => {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ paused: isBatchPaused })
       });
-      if (isBatchPaused) {
-        setBtnLabel(btnPauseBatch, 'Resume');
-        progressText.textContent = 'Paused.';
-      } else {
-        setBtnLabel(btnPauseBatch, 'Pause');
-        progressText.textContent = 'Optimizing…';
-      }
+      // Paused time must not count towards the time-left estimate.
+      if (isBatchPaused) batch.pausedAt = Date.now();
+      else if (batch.pausedAt) batch.startedAt += Date.now() - batch.pausedAt;
+      setBtnLabel(btnPauseBatch, isBatchPaused ? 'Resume' : 'Pause');
+      if (batch.total) renderProgress();
+      else progressText.textContent = isBatchPaused ? 'Paused.' : 'Optimizing…';
     });
   }
 

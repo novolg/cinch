@@ -94,6 +94,9 @@ button, input, select { font: inherit; color: inherit; }
 .app {
   display: grid;
   grid-template-columns: var(--sidebar-w) minmax(0, 1fr);
+  /* Pin the row to the viewport, otherwise a long queue stretches the page
+     past the bottom edge and the list can never scroll. */
+  grid-template-rows: minmax(0, 1fr);
   height: 100dvh;
 }
 
@@ -101,6 +104,7 @@ button, input, select { font: inherit; color: inherit; }
   display: flex;
   flex-direction: column;
   min-width: 0;
+  min-height: 0;
   background: var(--bg);
 }
 
@@ -886,6 +890,11 @@ input[type="number"].control {
 .status.done { color: var(--good); }
 .status.done::before { background: var(--good); }
 
+.status.working { color: var(--accent-hi); }
+.status.working::before { background: var(--accent); animation: pulse 1s ease-in-out infinite alternate; }
+
+@keyframes pulse { to { opacity: 0.25; } }
+
 .status.error { color: var(--danger); }
 .status.error::before { background: var(--danger); }
 
@@ -907,9 +916,24 @@ input[type="number"].control {
   margin-bottom: 10px;
 }
 
+.progress-info {
+  display: flex;
+  align-items: baseline;
+  gap: 14px;
+  min-width: 0;
+}
+
 .progress-text {
   font-size: 0.8125rem;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.progress-detail {
+  font-size: 0.75rem;
   color: var(--text-2);
+  font-variant-numeric: tabular-nums;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -931,8 +955,8 @@ input[type="number"].control {
 }
 
 .progress-track {
-  height: 3px;
-  border-radius: 2px;
+  height: 6px;
+  border-radius: 3px;
   background: rgba(255, 255, 255, 0.09);
   overflow: hidden;
 }
@@ -940,7 +964,7 @@ input[type="number"].control {
 .progress-fill {
   height: 100%;
   background: var(--accent);
-  border-radius: 2px;
+  border-radius: 3px;
   transition: width 0.25s ease, background 0.25s ease;
 }
 
@@ -1230,6 +1254,7 @@ input[type="number"].control {
 
   .app {
     grid-template-columns: 1fr;
+    grid-template-rows: none;
     height: auto;
     min-height: 100dvh;
   }

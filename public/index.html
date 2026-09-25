@@ -226,7 +226,10 @@
 
       <footer id="progressBanner" class="progress hidden" aria-live="polite">
         <div class="progress-row">
-          <span id="progressText" class="progress-text">Optimizing…</span>
+          <div class="progress-info">
+            <span id="progressText" class="progress-text">Optimizing…</span>
+            <span id="progressDetail" class="progress-detail"></span>
+          </div>
           <div class="progress-actions">
             <span id="progressPercent" class="progress-percent">0%</span>
             <button type="button" id="btnPauseBatch" class="btn btn-quiet btn-sm">
